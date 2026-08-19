@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>SNI sindy - บริการรับ OTP ราคาถูก</title>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- SweetAlert2 -->
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+  <!-- FontAwesome -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap');
+    body { font-family: 'Prompt', sans-serif; background-color: #f8fafc; -webkit-tap-highlight-color: transparent;}
+    .hidden { display: none !important; }
+    /* Spinner */
+    .loader { border: 3px solid #e2e8f0; border-top: 3px solid #3b82f6; border-radius: 50%; width: 20px; height: 20px; animation: spin 1s linear infinite; display: inline-block; vertical-align: middle;}
+    @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    /* Card Hover */
+    .service-card { transition: all 0.2s; }
+    .service-card:active { transform: scale(0.95); }
+  </style>
+</head>
+<body class="text-gray-800 pb-20">
+
+  <!-- Top Navbar -->
+  <nav class="bg-white shadow-sm sticky top-0 z-50 border-b border-gray-100">
+    <div class="max-w-xl mx-auto px-4 py-3 flex justify-between items-center">
+      <div class="flex items-center gap-3">
+        <img src="https://s.imgz.io/2026/07/15/DA0D2171-669F-4863-B0AD-A3084C2E881A787a7e4aae484696.png" alt="Logo" class="w-10 h-10 rounded-full object-cover border border-gray-200 shadow-sm">
+        <h1 class="text-xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-600 to-indigo-600">SNI sindy</h1>
+      </div>
+      <div id="nav-user" class="hidden flex items-center gap-2 bg-blue-50 px-3 py-1.5 rounded-full border border-blue-100 shadow-sm cursor-pointer" onclick="changeView('profile')">
+        <i class="fa-solid fa-wallet text-blue-500"></i>
+        <span class="text-sm font-bold text-gray-700">฿<span id="nav-balance">0.00</span></span>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Main Container -->
+  <main class="max-w-xl mx-auto p-4" id="app-container">
+    <!-- Content Injected Here -->
+  </main>
+
+  <!-- Bottom Navigation -->
+  <div id="bottom-nav" class="hidden fixed bottom-0 w-full bg-white border-t border-gray-200 flex justify-around p-2 pb-safe shadow-[0_-5px_15px_rgba(0,0,0,0.03)] max-w-xl left-1/2 -translate-x-1/2 z-50">
+    <button onclick="changeView('home')" class="nav-btn w-1/4 py-2 flex flex-col items-center gap-1 rounded-xl text-gray-400 hover:text-blue-600">
+      <i class="fa-solid fa-store text-xl mb-1"></i><span class="text-[10px] font-semibold">ร้านค้า</span>
+    </button>
+    <button onclick="changeView('history')" class="nav-btn w-1/4 py-2 flex flex-col items-center gap-1 rounded-xl text-gray-400 hover:text-blue-600">
+      <i class="fa-solid fa-clock-rotate-left text-xl mb-1"></i><span class="text-[10px] font-semibold">ประวัติ</span>
+    </button>
+    <button onclick="changeView('topup')" class="nav-btn w-1/4 py-2 flex flex-col items-center gap-1 rounded-xl text-gray-400 hover:text-blue-600">
+      <i class="fa-solid fa-money-bill-transfer text-xl mb-1"></i><span class="text-[10px] font-semibold">เติมเงิน</span>
+    </button>
+    <button onclick="changeView('profile')" class="nav-btn w-1/4 py-2 flex flex-col items-center gap-1 rounded-xl text-gray-400 hover:text-blue-600">
+      <i class="fa-solid fa-user text-xl mb-1"></i><span class="text-[10px] font-semibold">โปรไฟล์</span>
+    </button>
+  </div>
+
+<script>
+  // ==========================================
+  // CONFIGURATION 
+  // ==========================================
+  // เปลี่ยน URL เป็นของ Web App Google Apps Script ของคุณ
+  const GAS_URL = "https://script.google.com/macros/s/AKfycbx2dUjLUv388RebwqboEmZE6PSv5JdkvIxlqH8pVBYasfl63m55tO0PGfr4x0iv76Lwcw/exec"; 
+  
+  // Variables
+  let currentUser = JSON.parse(localStorage.getItem('sni_user')) || null;
+  let activePollInterval = null;
+
+  // Initialize
+  window.onload = () => {
+    if (currentUser) {
+      updateBalanceUI(currentUser.balance);
+      changeView('home');
+      syncBalance(); 
+    } else {
+      renderAuth();
+    }
+  };
+
+  // ==========================================
+  // API Core Function (เลี่ยง CORS 100%)
+  // ==========================================
+  async function apiCall(data, showLoading = true) {
+    if (showLoading) {
+      Swal.fire({ title: 'กำลังโหลด...', text: 'กรุณารอสักครู่', allowOutsideClick: false, didOpen: () => { Swal.showLoading(); }});
+    }
+    
+    try {
+      // ส่งเป็น text/plain โดยไม่ต้องระบุ Headers Content-Type เพื่อป้องกัน CORS Preflight OPTIONS
+      const response = await fetch(GAS_URL, {
+        method: 'POST',
+        body: JSON.stringify(data)
+      });
+      const result = await response.json();
+      if(showLoading) Swal.close();
+      return result;
+    } catch (error) {
+      if(showLoading) {
+        Swal.fire('ข้อผิดพลาด!', 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่', 'error');
+      }
+      return { status: 'error', message: 'Connection Failed' };
+    }
+  }
+
+  // ซิงค์ยอดเงิน
+  async function syncBalance() {
+    if(!currentUser) return;
+    const res = await apiCall({ action: 'getUserData', username: currentUser.username }, false);
+    if(res.status === 'success') {
+      currentUser.balance = parseFloat(res.balance);
+      localStorage.setItem('sni_user', JSON.stringify(currentUser));
+      updateBalanceUI(currentUser.balance);
+    }
+  }
+
+  function updateBalanceUI(amount) {
+    document.getElementById('nav-balance').innerText = parseFloat(amount).toFixed(2);
+  }
+
+  // ==========================================
+  // VIEW CONTROLLER
+  // ==========================================
+  function changeView(view) {
+    // ล้าง Interval ของหน้า Active Order ทุกครั้งที่เปลี่ยนหน้า
+    if (activePollInterval) { clearInterval(activePollInterval); activePollInterval = null; }
+
+    document.getElementById('bottom-nav').classList.remove('hidden');
+    document.getElementById('nav-user').classList.remove('hidden');
+    
+    // จัดการสีปุ่ม Nav
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.classList.remove('text-blue-600', 'bg-blue-50');
+      btn.classList.add('text-gray-400');
+    });
+    
+    // หาปุ่มที่คลิกแล้วให้สี Active (แบบ Manual เพราะ onclick ส่ง string)
+    const btnIndex = ['home', 'history', 'topup', 'profile'].indexOf(view);
+    if(btnIndex > -1) {
+      let activeBtn = document.querySelectorAll('.nav-btn')[btnIndex];
+      activeBtn.classList.remove('text-gray-400');
+      activeBtn.classList.add('text-blue-600', 'bg-blue-50');
+    }
+
+    const container = document.getElementById('app-container');
+    container.innerHTML = ''; // Clear content
+
+    if (view === 'home') renderHome();
+    if (view === 'history') renderHistory();
+    if (view === 'topup') renderTopup();
+    if (view === 'profile') renderProfile();
+  }
+
+  // ==========================================
+  // 1. หน้า Auth (เข้าสู่ระบบ / สมัครสมาชิก)
+  // ==========================================
+  function renderAuth(isLogin = true) {
+    document.getElementById('bottom-nav').classList.add('hidden');
+    document.getElementById('nav-user').classList.add('hidden');
+    const container = document.getElementById('app-container');
+    
+    if(isLogin) {
+      container.innerHTML = `
+        <div class="bg-white p-8 rounded-2xl shadow-sm border border-gray-100 mt-10">
+          <div class="text-center mb-8">
+             <img src="https://s.imgz.io/2026/07/15/DA0D2171-669F-4863-B0AD-A3084C2E881A787a7e4aae484696.png" class="w-20 h-20 mx-auto rounded-full shadow-md mb-4 border-2 border-blue-500 p-1">
+             <h2 class="text-2xl font-bold text-gray-800">เข้าสู่ระบบ</h2>
+             <p class="text-gray-500 text-sm mt-1">SNI sindy ยินดีต้อนรับ</p>
+          </div>
+          <div class="space-y-4">
+            <div>
+              <label class="block text-sm font-semibold text-gray-600 mb-1">ชื่อผู้ใช้งาน</label>
+              <input type="text" id="l-user" class="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-blue-500 focus:bg-white transition" placeholder="Username">
+            </div>
+            <div>
+              <label class="block text-sm font-semibold text-gray-600 mb-1">รหัสผ่าน</label>
+              <input type="password" id="l-pass" class="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-blue-500 focus:bg-white transition" placeholder="Password">
+            </div>
+            <button onclick="login()" class="w-full bg-blue-600 text-white p-3.5 rounded-xl font-bold hover:bg-blue-700 shadow-lg shadow-blue-200 transition mt-2">เข้าสู่ระบบ</button>
+          </div>
+          <p class="text-center mt-6 text-sm text-gray-500">ยังไม่มีบัญชี? <span class="text-blue-600 font-bold cursor-pointer" onclick="renderAuth(false)">สมัครสมาชิกฟรี</span></p>
+        </div>`;
+    } else {
+      container.innerHTML = `
+        <div class="bg-white p-8 rounded-2xl shadow-sm border border-gray-100 mt-10">
+          <div class="text-center mb-8">
+             <h2 class="text-2xl font-bold text-gray-800">สร้างบัญชีใหม่</h2>
+             <p class="text-gray-500 text-sm mt-1">เริ่มต้นใช้งานระบบรับ OTP</p>
+          </div>
+          <div class="space-y-4">
+            <div><input type="text" id="r-user" class="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-blue-500 focus:bg-white transition" placeholder="Username"></div>
+            <div><input type="email" id="r-email" class="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-blue-500 focus:bg-white transition" placeholder="Email"></div>
+            <div><input type="password" id="r-pass" class="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-blue-500 focus:bg-white transition" placeholder="Password"></div>
+            <button onclick="register()" class="w-full bg-green-500 text-white p-3.5 rounded-xl font-bold hover:bg-green-600 shadow-lg shadow-green-200 transition mt-2">ยืนยันการสมัคร</button>
+          </div>
+          <p class="text-center mt-6 text-sm text-gray-500">มีบัญชีอยู่แล้ว? <span class="text-blue-600 font-bold cursor-pointer" onclick="renderAuth(true)">เข้าสู่ระบบ</span></p>
+        </div>`;
+    }
+  }
+
+  async function login() {
+    const user = document.getElementById('l-user').value.trim();
+    const pass = document.getElementById('l-pass').value;
+    if(!user || !pass) return Swal.fire('แจ้งเตือน', 'กรุณากรอกข้อมูลให้ครบถ้วน', 'warning');
+    
+    const res = await apiCall({ action: 'login', username: user, password: pass });
+    if(res.status === 'success') {
+      currentUser = res.user;
+      localStorage.setItem('sni_user', JSON.stringify(currentUser));
+      changeView('home');
+    } else {
+      Swal.fire('เกิดข้อผิดพลาด', res.message, 'error');
+    }
+  }
+
+  async function register() {
+    const user = document.getElementById('r-user').value.trim();
+    const email = document.getElementById('r-email').value.trim();
+    const pass = document.getElementById('r-pass').value;
+    if(!user || !email || !pass) return Swal.fire('แจ้งเตือน', 'กรุณากรอกข้อมูลให้ครบถ้วน', 'warning');
+
+    const res = await apiCall({ action: 'register', username: user, email: email, password: pass });
+    if(res.status === 'success') {
+      Swal.fire('สำเร็จ!', 'สมัครสมาชิกเรียบร้อยแล้ว กรุณาเข้าสู่ระบบ', 'success').then(() => renderAuth(true));
+    } else {
+      Swal.fire('เกิดข้อผิดพลาด', res.message, 'error');
+    }
+  }
+
+  // ==========================================
+  // 2. หน้า Home (แสดงสินค้า)
+  // ==========================================
+  async function renderHome() {
+    const container = document.getElementById('app-container');
+    container.innerHTML = `
+      <div class="mb-5 flex justify-between items-end">
+        <div>
+          <h2 class="text-2xl font-bold text-gray-800">เลือกบริการ</h2>
+          <p class="text-sm text-gray-500">รับ OTP ทันใจ รองรับหลายแอป</p>
+        </div>
+        <button class="bg-blue-100 text-blue-600 w-10 h-10 rounded-full flex justify-center items-center" onclick="renderHome()"><i class="fa-solid fa-rotate-right"></i></button>
+      </div>
+      <div id="service-list" class="grid grid-cols-2 md:grid-cols-3 gap-4">
+        <div class="col-span-full text-center py-10"><div class="loader"></div> <span class="text-gray-500 ml-2">กำลังดึงข้อมูลบริการ...</span></div>
+      </div>
+    `;
+    
+    const res = await apiCall({ action: 'getServices' }, false);
+    const listDiv = document.getElementById('service-list');
+    
+    if (res.status === 'success' && res.data.length > 0) {
+      let html = '';
+      res.data.forEach(srv => {
+        // หาไอคอน (สุ่มไอคอนตามชื่อ)
+        let iconName = srv.name.toLowerCase();
+        let faIcon = "fa-brands fa-adn"; // Default
+        if(iconName.includes('face')) faIcon = "fa-brands fa-facebook text-blue-600";
+        else if(iconName.includes('line')) faIcon = "fa-brands fa-line text-green-500";
+        else if(iconName.includes('google') || iconName.includes('mail')) faIcon = "fa-brands fa-google text-red-500";
+        else if(iconName.includes('tik')) faIcon = "fa-brands fa-tiktok text-black";
+        else if(iconName.includes('ig') || iconName.includes('insta')) faIcon = "fa-brands fa-instagram text-pink-500";
+        else if(iconName.includes('what')) faIcon = "fa-brands fa-whatsapp text-green-500";
+
+        html += `
+        <div class="service-card bg-white p-4 rounded-2xl border border-gray-100 shadow-sm cursor-pointer flex flex-col items-center justify-center text-center relative overflow-hidden" onclick="confirmOrder('${srv.code}', '${srv.name}', ${srv.price})">
+          <div class="w-14 h-14 bg-gray-50 rounded-full flex items-center justify-center mb-3">
+             <i class="${faIcon} text-3xl"></i>
+          </div>
+          <h3 class="font-bold text-gray-700 text-sm w-full truncate px-1">${srv.name}</h3>
+          <p class="text-green-600 font-extrabold mt-1 text-sm bg-green-50 px-3 py-0.5 rounded-full">฿${srv.price}</p>
+        </div>`;
+      });
+      listDiv.innerHTML = html;
+    } else {
+      listDiv.innerHTML = `<div class="col-span-full text-center py-10 text-red-500 bg-red-50 rounded-xl border border-red-100">ไม่พบสินค้า หรือระบบ API ขัดข้อง</div>`;
+    }
+  }
+
+  function confirmOrder(code, name, price) {
+    if (currentUser.balance < price) {
+      Swal.fire({
+        title: 'ยอดเงินไม่พอ', text: 'กรุณาเติมเงินก่อนทำรายการ', icon: 'warning',
+        confirmButtonText: 'ไปหน้าเติมเงิน', showCancelButton: true, cancelButtonText: 'ปิด'
+      }).then((r) => { if (r.isConfirmed) changeView('topup'); });
+      return;
+    }
+
+    Swal.fire({
+      title: `สั่งซื้อ ${name}`, html: `ระบบจะหักเงิน <b class="text-red-500">฿${price}</b> จากกระเป๋าของคุณ`, icon: 'info',
+      showCancelButton: true, confirmButtonText: 'ยืนยันสั่งซื้อ', cancelButtonText: 'ยกเลิก', confirmButtonColor: '#3b82f6'
+    }).then(async (result) => {
+      if (result.isConfirmed) {
+        const res = await apiCall({ action: 'createOrder', username: currentUser.username, serviceCode: code, serviceName: name, price: price });
+        
+        if (res.status === 'success') {
+          syncBalance();
+          renderActiveOrder(res.orderId, name, res.phone, price);
+        } else {
+          Swal.fire('ข้อผิดพลาด', res.message, 'error');
+        }
+      }
+    });
+  }
+
+  // ==========================================
+  // 3. หน้าจัดการออเดอร์ Active (รอ OTP)
+  // ==========================================
+  function renderActiveOrder(orderId, name, phone, price) {
+    // ซ่อน Navbar ชั่วคราวเพื่อให้อยู่หน้าเดียว
+    document.getElementById('bottom-nav').classList.add('hidden');
+    
+    const container = document.getElementById('app-container');
+    container.innerHTML = `
+      <div class="bg-white rounded-3xl shadow-xl border border-blue-100 p-6 mt-4 relative overflow-hidden">
+        <div class="absolute top-0 left-0 w-full h-2 bg-blue-500"></div>
+        
+        <div class="text-center mb-6 mt-2">
+          <div class="inline-block px-4 py-1.5 rounded-full bg-blue-100 text-blue-700 font-bold text-xs mb-3 animate-pulse flex items-center gap-2 w-max mx-auto">
+             <div class="loader !w-3 !h-3 !border-2 !border-blue-700 !border-t-transparent"></div> กำลังรอข้อความ SMS...
+          </div>
+          <h2 class="text-2xl font-bold text-gray-800">${name}</h2>
+          <p class="text-sm text-gray-500 mt-1">รหัสอ้างอิง: ${orderId}</p>
+        </div>
+        
+        <div class="bg-gray-50 border border-gray-200 p-5 rounded-2xl mb-6 relative">
+          <p class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">เบอร์โทรศัพท์สำหรับสมัคร</p>
+          <div class="flex justify-between items-center">
+            <span class="text-3xl font-mono tracking-widest text-gray-800 font-bold" id="display-phone">${phone}</span>
+            <button onclick="copyText('${phone}')" class="bg-white border shadow-sm p-3 rounded-xl text-blue-600 hover:bg-blue-50"><i class="fa-regular fa-copy text-xl"></i></button>
+          </div>
+        </div>
+
+        <div class="border-2 border-dashed border-gray-300 p-8 rounded-2xl mb-8 bg-white text-center flex flex-col items-center justify-center min-h-[140px]" id="otp-box">
+           <i class="fa-regular fa-message text-3xl text-gray-300 mb-2"></i>
+           <p class="text-gray-400 text-sm mb-1">รหัส OTP จะแสดงที่นี่</p>
+           <h1 class="text-4xl font-bold text-gray-300 tracking-[0.2em] mt-2">- - - - - -</h1>
+        </div>
+
+        <button onclick="refundOrder('${orderId}')" id="btn-cancel" class="w-full bg-red-50 text-red-600 p-4 rounded-xl font-bold hover:bg-red-100 transition border border-red-100 shadow-sm flex justify-center items-center gap-2">
+          <i class="fa-solid fa-xmark"></i> ยกเลิก และ ขอเงินคืน
+        </button>
+        
+        <button onclick="changeView('home')" id="btn-home" class="hidden w-full bg-blue-600 text-white p-4 rounded-xl font-bold hover:bg-blue-700 transition shadow-lg shadow-blue-200 mt-3">
+          กลับสู่หน้าหลัก
+        </button>
+      </div>
+    `;
+
+    // เริ่มการ Polling เช็ค OTP ทุก 5 วินาที
+    activePollInterval = setInterval(() => checkOTPStatus(orderId), 5000);
+  }
+
+  function copyText(text) {
+    navigator.clipboard.writeText(text);
+    Swal.fire({ title: 'คัดลอกแล้ว', icon: 'success', timer: 1000, showConfirmButton: false });
+  }
+
+  async function checkOTPStatus(orderId) {
+    const res = await apiCall({ action: 'checkOTP', username: currentUser.username, orderId: orderId }, false);
+    
+    if (res.status === 'success') {
+      if (res.state === 'completed') {
+        clearInterval(activePollInterval);
+        activePollInterval = null;
+        
+        // แสดง OTP
+        const otpBox = document.getElementById('otp-box');
+        otpBox.className = "border-2 border-green-500 p-8 rounded-2xl mb-8 bg-green-50 text-center shadow-inner min-h-[140px] flex flex-col justify-center";
+        otpBox.innerHTML = `
+          <p class="text-green-600 font-bold text-sm mb-2 uppercase">ได้รับข้อความแล้ว!</p>
+          <div class="flex items-center justify-center gap-4">
+             <h1 class="text-5xl font-bold text-green-700 tracking-widest">${res.otp}</h1>
+             <button onclick="copyText('${res.otp}')" class="bg-green-600 text-white p-2 rounded-lg shadow"><i class="fa-regular fa-copy"></i></button>
+          </div>
+        `;
+        
+        // เปลี่ยนปุ่มด้านล่าง
+        document.getElementById('btn-cancel').classList.add('hidden');
+        document.getElementById('btn-home').classList.remove('hidden');
+        Swal.fire({ title: 'ได้รับ OTP แล้ว', icon: 'success', toast: true, position: 'top', timer: 3000, showConfirmButton: false });
+      
+      } else if (res.state === 'refunded') {
+        clearInterval(activePollInterval);
+        Swal.fire('ถูกยกเลิก', 'ออเดอร์นี้ถูกยกเลิกแล้ว', 'info').then(()=> changeView('home'));
+      }
+    }
+  }
+
+  async function refundOrder(orderId) {
+    Swal.fire({
+      title: 'ต้องการยกเลิกใช่ไหม?', text: "หาก OTP ยังไม่มา คุณสามารถยกเลิกเพื่อรับเงินคืนได้เต็มจำนวน", icon: 'warning',
+      showCancelButton: true, confirmButtonColor: '#ef4444', confirmButtonText: 'ใช่, ยกเลิกและคืนเงิน', cancelButtonText: 'รอก่อน'
+    }).then(async (result) => {
+      if (result.isConfirmed) {
+        clearInterval(activePollInterval);
+        const res = await apiCall({ action: 'refundOrder', username: currentUser.username, orderId: orderId });
+        
+        if (res.status === 'success') {
+          Swal.fire('คืนเงินสำเร็จ', 'ระบบได้คืนเงินเข้ากระเป๋าเรียบร้อยแล้ว', 'success').then(() => {
+            syncBalance();
+            changeView('home');
+          });
+        } else {
+          Swal.fire('ผิดพลาด', res.message, 'error');
+          activePollInterval = setInterval(() => checkOTPStatus(orderId), 5000); // Resume polling if error
+        }
+      }
+    });
+  }
+
+  // ==========================================
+  // 4. หน้าเติมเงิน
+  // ==========================================
+  function renderTopup() {
+    const container = document.getElementById('app-container');
+    container.innerHTML = `
+      <div class="mb-5">
+        <h2 class="text-2xl font-bold text-gray-800">เติมเงิน</h2>
+        <p class="text-sm text-gray-500">ระบบอนุมัติอัตโนมัติตามยอดที่ระบุ</p>
+      </div>
+      <div class="bg-white p-6 rounded-3xl border border-gray-100 shadow-sm text-center">
+        <div class="bg-blue-50 p-4 rounded-2xl mb-6 inline-block w-full border border-blue-100">
+           <img src="https://s.imgz.io/2026/07/15/IMG_75242612165b6fd16c31.jpeg" class="w-48 h-48 mx-auto object-cover rounded-xl shadow-sm mb-3">
+           <p class="text-sm font-bold text-blue-800">สแกน QR Code เพื่อโอนเงิน</p>
+        </div>
+        
+        <div class="text-left space-y-4">
+          <div>
+            <label class="block text-sm font-semibold text-gray-600 mb-1">ยอดเงินที่โอน (บาท)</label>
+            <input type="number" id="t-amount" placeholder="เช่น 50" class="w-full p-4 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-blue-500 text-lg font-bold text-blue-600 placeholder:font-normal">
+          </div>
+          <div>
+            <label class="block text-sm font-semibold text-gray-600 mb-1">แนบหลักฐาน (สลิป)</label>
+            <input type="file" id="t-slip" accept="image/*" class="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-sm file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-blue-100 file:text-blue-700 hover:file:bg-blue-200">
+          </div>
+        </div>
+        
+        <button onclick="submitTopup()" class="w-full bg-green-500 text-white p-4 rounded-xl font-bold hover:bg-green-600 transition shadow-lg shadow-green-200 mt-6 text-lg">
+          <i class="fa-solid fa-check-circle mr-1"></i> แจ้งโอนเงิน
+        </button>
+      </div>`;
+  }
+
+  function submitTopup() {
+    const amount = document.getElementById('t-amount').value;
+    const fileInput = document.getElementById('t-slip');
+    
+    if(!amount || amount <= 0) return Swal.fire('แจ้งเตือน', 'กรุณาระบุยอดเงินที่ถูกต้อง', 'warning');
+    if(!fileInput.files[0]) return Swal.fire('แจ้งเตือน', 'กรุณาแนบสลิป', 'warning');
+    
+    Swal.fire({ title: 'กำลังอัปโหลด...', allowOutsideClick: false, didOpen: () => { Swal.showLoading(); }});
+
+    const reader = new FileReader();
+    reader.readAsDataURL(fileInput.files[0]);
+    reader.onload = async () => {
+      const base64Image = reader.result;
+      const res = await apiCall({ action: 'topup', username: currentUser.username, amount: amount, file: base64Image }, false);
+      
+      Swal.close();
+      if (res.status === 'success') {
+        Swal.fire('สำเร็จ!', res.message, 'success');
+        syncBalance();
+        document.getElementById('t-amount').value = '';
+        fileInput.value = '';
+      } else {
+        Swal.fire('เกิดข้อผิดพลาด', res.message, 'error');
+      }
+    };
+  }
+
+  // ==========================================
+  // 5. หน้าประวัติ
+  // ==========================================
+  async function renderHistory() {
+    const container = document.getElementById('app-container');
+    container.innerHTML = `
+      <div class="mb-5">
+        <h2 class="text-2xl font-bold text-gray-800">ประวัติการทำรายการ</h2>
+      </div>
+      <div id="history-list" class="space-y-3 pb-4">
+        <div class="text-center py-10"><div class="loader"></div></div>
+      </div>
+    `;
+    
+    const res = await apiCall({ action: 'getHistory', username: currentUser.username }, false);
+    const listDiv = document.getElementById('history-list');
+    
+    if (res.status === 'success' && res.data.length > 0) {
+      let html = '';
+      res.data.forEach(item => {
+        let isRefund = item.status === 'Refunded';
+        let isSuccess = item.status === 'Success';
+        
+        let statusBadge = '';
+        if (isRefund) statusBadge = `<span class="bg-red-50 text-red-600 border border-red-100 px-2 py-0.5 rounded text-[10px] font-bold">คืนเงิน</span>`;
+        else if (isSuccess) statusBadge = `<span class="bg-green-50 text-green-600 border border-green-100 px-2 py-0.5 rounded text-[10px] font-bold">สำเร็จ</span>`;
+        else statusBadge = `<span class="bg-orange-50 text-orange-600 border border-orange-100 px-2 py-0.5 rounded text-[10px] font-bold">กำลังรอ</span>`;
+
+        let otpDisplay = item.otp ? `<span class="font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded ml-1">${item.otp}</span>` : '-';
+        let dateObj = new Date(item.date);
+        let dateStr = dateObj.toLocaleDateString('th-TH') + ' ' + dateObj.getHours() + ':' + String(dateObj.getMinutes()).padStart(2, '0');
+
+        html += `
+        <div class="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex justify-between items-center relative overflow-hidden">
+          ${isRefund ? '<div class="absolute left-0 top-0 bottom-0 w-1 bg-red-400"></div>' : (isSuccess ? '<div class="absolute left-0 top-0 bottom-0 w-1 bg-green-400"></div>' : '<div class="absolute left-0 top-0 bottom-0 w-1 bg-orange-400"></div>')}
+          <div class="pl-2">
+            <h4 class="font-bold text-gray-800 text-sm mb-1">${item.serviceName} ${statusBadge}</h4>
+            <p class="text-[11px] text-gray-500">เบอร์: ${item.phone}</p>
+            <p class="text-[11px] text-gray-500 mt-0.5">OTP: ${otpDisplay}</p>
+            <p class="text-[10px] text-gray-400 mt-1">${dateStr}</p>
+          </div>
+          <div class="text-right">
+            <p class="text-sm font-extrabold ${isRefund ? 'text-gray-400 line-through' : 'text-gray-800'}">฿${item.cost}</p>
+          </div>
+        </div>`;
+      });
+      listDiv.innerHTML = html;
+    } else {
+      listDiv.innerHTML = `
+        <div class="text-center bg-white p-8 rounded-2xl border border-gray-100 shadow-sm">
+          <i class="fa-solid fa-receipt text-4xl text-gray-200 mb-3"></i>
+          <p class="text-gray-400 font-semibold">ยังไม่มีประวัติทำรายการ</p>
+        </div>`;
+    }
+  }
+
+  // ==========================================
+  // 6. หน้าโปรไฟล์
+  // ==========================================
+  function renderProfile() {
+    const container = document.getElementById('app-container');
+    container.innerHTML = `
+      <div class="mb-5">
+        <h2 class="text-2xl font-bold text-gray-800">บัญชีของฉัน</h2>
+      </div>
+      <div class="bg-white p-6 rounded-3xl border border-gray-100 shadow-sm text-center">
+        <div class="w-24 h-24 bg-gradient-to-tr from-blue-500 to-indigo-500 text-white rounded-full flex items-center justify-center text-4xl mx-auto mb-4 shadow-lg shadow-blue-200 border-4 border-white">
+          <i class="fa-solid fa-user"></i>
+        </div>
+        <h3 class="text-2xl font-extrabold text-gray-800">${currentUser.username}</h3>
+        <p class="text-gray-500 text-sm mb-6">${currentUser.email}</p>
+        
+        <div class="bg-gray-50 border border-gray-100 rounded-2xl p-5 mb-8">
+          <p class="text-gray-500 text-sm font-semibold mb-1">ยอดเงินคงเหลือ</p>
+          <h1 class="text-4xl font-black text-blue-600">฿${parseFloat(currentUser.balance).toFixed(2)}</h1>
+        </div>
+
+        <div class="space-y-3">
+          <button onclick="supportTicket()" class="w-full bg-white border border-gray-200 text-gray-700 p-4 rounded-xl font-bold hover:bg-gray-50 transition flex justify-between items-center px-5 shadow-sm">
+            <span><i class="fa-solid fa-headset text-blue-500 mr-2 text-lg"></i> ติดต่อแอดมิน</span>
+            <i class="fa-solid fa-chevron-right text-gray-300"></i>
+          </button>
+
+          <button onclick="logout()" class="w-full bg-red-50 border border-red-100 text-red-600 p-4 rounded-xl font-bold hover:bg-red-100 transition shadow-sm">
+            ออกจากระบบ
+          </button>
+        </div>
+      </div>`;
+  }
+
+  async function supportTicket() {
+    Swal.fire({
+      title: 'แจ้งปัญหา / ติดต่อแอดมิน',
+      input: 'textarea',
+      inputPlaceholder: 'พิมพ์ข้อความของคุณที่นี่ (เช่น เติมเงินไม่เข้า, ปัญหาอื่นๆ)',
+      showCancelButton: true, confirmButtonText: 'ส่งข้อความ', cancelButtonText: 'ยกเลิก', confirmButtonColor: '#3b82f6'
+    }).then(async (result) => {
+      if (result.isConfirmed && result.value.trim() !== '') {
+        const res = await apiCall({ action: 'submitTicket', username: currentUser.username, message: result.value });
+        if(res.status === 'success') Swal.fire('ส่งสำเร็จ', 'แอดมินจะตอบกลับคุณเร็วๆ นี้', 'success');
+      }
+    });
+  }
+
+  function logout() {
+    Swal.fire({
+      title: 'ออกจากระบบ?', icon: 'warning', showCancelButton: true, confirmButtonText: 'ใช่', confirmButtonColor: '#ef4444'
+    }).then((r) => {
+      if (r.isConfirmed) {
+        localStorage.removeItem('sni_user');
+        currentUser = null;
+        renderAuth();
+      }
+    });
+  }
+</script>
+</body>
+</html>
